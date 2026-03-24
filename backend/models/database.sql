@@ -76,3 +76,7 @@ CREATE TABLE IF NOT EXISTS notifications (
     sent_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     delivery_status VARCHAR(20) DEFAULT 'SENT'
 );
+
+CREATE INDEX IF NOT EXISTS idx_complaints_status ON complaints(status);
+CREATE INDEX IF NOT EXISTS idx_complaints_created ON complaints(filed_at);
+CREATE INDEX IF NOT EXISTS idx_votes_complaint ON votes(complaint_id);

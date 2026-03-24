@@ -1,11 +1,15 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { AuthContext } from '../../context/AuthContext';
-import { LogOut, Globe, AlertTriangle, CheckCircle, Search, ShieldAlert, BarChart3, Users } from 'lucide-react';
+import { Globe, AlertTriangle, CheckCircle, Search, ShieldAlert, BarChart3, Users, Filter, Inbox } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
+import SkeletonLoader from '../../components/SkeletonLoader';
+import toast from 'react-hot-toast';
+import OnboardingModal from '../../components/OnboardingModal';
+import Layout from '../../components/Layout';
 
 const PrincipalDashboard = () => {
-    const { logout, user } = useContext(AuthContext);
+    const { user } = useContext(AuthContext);
     const [complaints, setComplaints] = useState([]);
     const [stats, setStats] = useState({ total: 0, resolved: 0, pending: 0, escalated_count: 0 });
     const [loading, setLoading] = useState(true);
@@ -38,19 +42,23 @@ const PrincipalDashboard = () => {
     }, [filterBranch, filterEscalated, user]);
 
     const fetchComplaints = async () => {
+        const minLoadingTime = new Promise(resolve => setTimeout(resolve, 2000));
         try {
             setLoading(true);
             let url = `/principal/complaints?`;
             if (filterBranch) url += `branch=${filterBranch}&`;
             if (filterEscalated === 'true') url += `escalated=true&`;
 
-            const res = await axios.get(url, {
+            const res = await axios.get((import.meta.env.VITE_API_URL || 'http://localhost:5000/api') + url, {
                 headers: { Authorization: `Bearer ${user.token}` }
             });
+            
+            await minLoadingTime;
             setComplaints(res.data.complaints || []);
             if (res.data.stats) setStats(res.data.stats);
         } catch (err) {
             console.error(err);
+            toast.error('Something went wrong. Please try again.');
             setError('Could not fetch global complaints.');
         } finally {
             setLoading(false);
@@ -61,7 +69,7 @@ const PrincipalDashboard = () => {
         e.preventDefault();
         
         if (action === 'Reassigned' && !resolutionNote.trim()) {
-            alert('Directive Note is required to reassign back to HOD.');
+            toast.error('Directive Note is required to reassign back to HOD.');
             return;
         }
 
@@ -75,9 +83,10 @@ const PrincipalDashboard = () => {
             });
             
             closeModal();
+            toast.success('Action taken successfully');
             fetchComplaints();
         } catch (err) {
-            alert(err.response?.data?.error || 'Failed to submit action.');
+            toast.error(err.response?.data?.error || 'Failed to submit action.');
         } finally {
             setActionLoading(false);
         }
@@ -93,14 +102,16 @@ const PrincipalDashboard = () => {
         try {
             setUnlockLoading(true);
             setUnlockError('');
-            const res = await axios.post(`/principal/complaints/${selectedComplaint.complaint_id}/unlock`, {
+            const res = await axios.post((import.meta.env.VITE_API_URL || 'http://localhost:5000/api') + `/principal/complaints/${selectedComplaint.complaint_id}/unlock`, {
                 unlock_reason: unlockReason
             }, {
                 headers: { Authorization: `Bearer ${user.token}` }
             });
             
             setUnlockedStudent(res.data.student);
+            toast.success('Identity decrypted for audit.');
         } catch (err) {
+            toast.error('Something went wrong. Please try again.');
             setUnlockError(err.response?.data?.error || 'Failed to decrypt AES payload.');
         } finally {
             setUnlockLoading(false);
@@ -116,171 +127,190 @@ const PrincipalDashboard = () => {
         setUnlockError('');
     };
 
-    const StatCard = ({ title, value, icon, color }) => (
-        <div className={`bg-slate-800 border-l-4 ${color} rounded-xl p-6 shadow-lg flex items-center justify-between`}>
-            <div>
-                <p className="text-slate-400 text-sm font-medium mb-1 uppercase tracking-wider">{title}</p>
-                <p className="text-3xl font-bold text-white">{value}</p>
-            </div>
-            <div className={`p-4 rounded-full bg-slate-900 border border-slate-700 ${color.replace('border-', 'text-')}`}>
-                {icon}
-            </div>
-        </div>
+    const navItems = [
+        { label: 'Oversight Console', path: '/principal', icon: <Globe className="w-5 h-5" /> },
+        { label: 'Deep Analytics', path: '/analytics', icon: <BarChart3 className="w-5 h-5" /> }
+    ];
+
+    const STATUS_STYLES = {
+        Pending:      'bg-yellow-500/15 text-yellow-400 border-yellow-500/30',
+        'Under Review': 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+        Resolved:     'bg-green-500/15 text-green-400 border-green-500/30',
+        Escalated:    'bg-rose-500/15 text-rose-400 border-rose-500/30',
+        Rejected:     'bg-gray-500/15 text-gray-400 border-gray-500/30',
+    };
+
+    const StatusBadge = ({ status }) => (
+        <span className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border ${STATUS_STYLES[status] || STATUS_STYLES.Pending}`}>
+            {status}
+        </span>
     );
 
     return (
-        <div className="min-h-screen bg-slate-900 text-white p-4 md:p-8">
-            <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between items-center bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl mb-8 gap-4">
-                <h1 className="text-2xl font-bold flex items-center gap-3 w-full md:w-auto">
-                    <span className="bg-indigo-500/20 text-indigo-400 p-2 rounded-lg"><Globe size={24} /></span> 
-                    Principal Oversight <span className="text-sm font-normal text-slate-400 block md:inline ml-0 md:ml-4">Branch: {user?.branch}</span>
-                </h1>
-                <div className="flex items-center gap-4">
-                    <Link to="/analytics" className="bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg font-bold transition-colors shadow-lg shadow-indigo-600/20 flex items-center gap-2">
-                        <BarChart3 size={18} /> Deep Analytics
-                    </Link>
-                    <button onClick={logout} className="flex items-center gap-2 bg-slate-700 hover:bg-red-600 px-4 py-2 rounded-lg transition-all font-semibold shadow-sm text-sm active:scale-95 text-white">
-                        <LogOut size={16} /> Logout
-                    </button>
+        <Layout title="Principal Oversight Console" navItems={navItems}>
+            <OnboardingModal role="Principal" />
+            
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+                <div className="glass card-hover rounded-2xl p-5">
+                    <p className="text-xs text-slate-400 uppercase tracking-wider mb-1 font-bold">Total Filings</p>
+                    <p className="text-3xl font-bold text-white">{stats.total || 0}</p>
+                    <p className="text-xs text-slate-500 mt-1">Global institution volume</p>
+                </div>
+                <div className="glass card-hover rounded-2xl p-5 border-rose-500/20">
+                    <p className="text-xs text-rose-400 uppercase tracking-wider mb-1 font-bold flex items-center gap-1"><AlertTriangle size={12}/> Escalated Events</p>
+                    <p className="text-3xl font-bold text-white">{stats.escalated_count || 0}</p>
+                    <p className="text-xs text-slate-500 mt-1">Require immediate directive</p>
+                </div>
+                <div className="glass card-hover rounded-2xl p-5 border-amber-500/20">
+                    <p className="text-xs text-amber-500 uppercase tracking-wider mb-1 font-bold flex items-center gap-1">Pending Review</p>
+                    <p className="text-3xl font-bold text-white">{stats.pending || 0}</p>
+                    <p className="text-xs text-slate-500 mt-1">In HOD queues</p>
+                </div>
+                <div className="glass card-hover rounded-2xl p-5 border-emerald-500/20">
+                    <p className="text-xs text-emerald-400 uppercase tracking-wider mb-1 font-bold flex items-center gap-1">Resolved Items</p>
+                    <p className="text-3xl font-bold text-white">{stats.resolved || 0}</p>
+                    <p className="text-xs text-slate-500 mt-1">Historically completed</p>
                 </div>
             </div>
 
-            <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-                <StatCard title="Total Filings" value={stats.total || 0} icon={<BarChart3 size={24}/>} color="border-indigo-500" />
-                <StatCard title="Escalated" value={stats.escalated_count || 0} icon={<AlertTriangle size={24}/>} color="border-rose-500" />
-                <StatCard title="Pending Review" value={stats.pending || 0} icon={<Clock size={24}/>} color="border-amber-500" />
-                <StatCard title="Resolved" value={stats.resolved || 0} icon={<CheckCircle size={24}/>} color="border-emerald-500" />
-            </div>
-
-            <div className="max-w-7xl mx-auto mb-6 flex flex-wrap gap-4 bg-slate-800 p-4 rounded-xl border border-slate-700">
-                <div className="flex flex-col">
-                    <label className="text-xs text-slate-400 uppercase tracking-wider font-bold mb-1 ml-1">Branch</label>
+            <div className="glass p-4 rounded-2xl mb-8 flex flex-wrap gap-4 items-center">
+                <div className="text-sm font-bold text-slate-300 flex items-center gap-2 pr-4 border-r border-white/10">
+                    <Filter className="w-4 h-4 text-indigo-400" />
+                    Global Filtering
+                </div>
+                <div className="flex gap-4 flex-1">
                     <select 
                         value={filterBranch} 
                         onChange={(e) => setFilterBranch(e.target.value)}
-                        className="bg-slate-900 border border-slate-700 text-white rounded-lg px-4 py-2 focus:ring-2 focus:ring-indigo-500 min-w-[200px]"
+                        className="bg-black/40 border border-white/10 text-white rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-indigo-500/50 transition-all flex-1"
                     >
-                        <option value="">All Branches</option>
-                        <option value="CSE">CSE</option>
-                        <option value="ECE">ECE</option>
-                        <option value="IT">IT</option>
-                        <option value="MECH">MECH</option>
-                        <option value="CIVIL">CIVIL</option>
+                        <option value="" className="bg-slate-900">All Institutional Branches</option>
+                        <option value="CSE" className="bg-slate-900">CSE</option>
+                        <option value="ECE" className="bg-slate-900">ECE</option>
+                        <option value="IT" className="bg-slate-900">IT</option>
+                        <option value="MECH" className="bg-slate-900">MECH</option>
+                        <option value="CIVIL" className="bg-slate-900">CIVIL</option>
                     </select>
-                </div>
-                <div className="flex flex-col">
-                    <label className="text-xs text-slate-400 uppercase tracking-wider font-bold mb-1 ml-1">Status Filter</label>
                     <select 
                         value={filterEscalated} 
                         onChange={(e) => setFilterEscalated(e.target.value)}
-                        className="bg-slate-900 border border-slate-700 text-white rounded-lg px-4 py-2 focus:ring-2 focus:ring-indigo-500 min-w-[200px]"
+                        className="bg-black/40 border border-white/10 text-white rounded-xl px-4 py-2 text-sm focus:outline-none focus:border-indigo-500/50 transition-all flex-1"
                     >
-                        <option value="">All Complaints</option>
-                        <option value="true">Escalated Only (Timeout)</option>
+                        <option value="" className="bg-slate-900">All Status Groups</option>
+                        <option value="true" className="bg-slate-900">Escalated Only (SLA Timed Out)</option>
                     </select>
                 </div>
             </div>
 
-            <div className="max-w-7xl mx-auto">
-                {loading ? (
-                    <div className="text-center py-20 text-slate-400">Syncing global cases...</div>
-                ) : error ? (
-                    <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-4 rounded-xl text-center">{error}</div>
-                ) : complaints.length === 0 ? (
-                    <div className="bg-slate-800 border border-slate-700 rounded-2xl p-12 text-center text-slate-400">
-                        No complaints match the current filters.
-                    </div>
-                ) : (
-                    <div className="grid grid-cols-1 gap-6">
-                        {complaints.map(c => (
-                            <div key={c.complaint_id} className={`bg-slate-800 border ${c.escalated ? 'border-rose-500/50 shadow-rose-900/20 shadow-lg' : 'border-slate-700'} rounded-2xl p-6 transition-colors`}>
-                                <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-4 gap-4">
-                                    <div className="flex items-center flex-wrap gap-3">
-                                        <span className="bg-slate-900 text-slate-300 px-3 py-1 rounded-full text-xs font-mono border border-slate-700">ID: {c.complaint_id.split('-')[0]}</span>
-                                        <span className="bg-indigo-900/50 text-indigo-300 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">{c.category}</span>
-                                        <span className="bg-slate-700 text-white px-3 py-1 rounded-full text-xs font-bold">{c.branch} - {c.section}</span>
-                                        {c.escalated && <span className="bg-rose-500 hover:bg-rose-600 text-white px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider animate-pulse flex items-center gap-1"><AlertTriangle size={14}/> ESCALATED TIMEOUT</span>}
-                                        {c.final_result === 'Verified True' && <span className="bg-emerald-500/20 text-emerald-400 px-3 py-1 rounded-full text-xs font-bold border border-emerald-500/30 flex items-center gap-1"><CheckCircle size={14}/> Verified Issue</span>}
-                                    </div>
-                                    <div className="text-sm font-medium text-slate-400 text-right">
-                                        Status: <span className="text-white bg-slate-900 px-2 py-1 rounded border border-slate-700">{c.status}</span>
-                                    </div>
-                                </div>
-                                
-                                <div className="bg-slate-900/50 border border-slate-700/50 rounded-xl p-5 mb-6 text-slate-300 text-sm leading-relaxed">
-                                    {c.description}
-                                </div>
-                                
-                                <div className="flex flex-col sm:flex-row justify-between items-center pt-4 border-t border-slate-700 gap-4">
-                                    <div className="flex items-center text-sm text-slate-400">
-                                        <Users className="w-5 h-5 mr-2" />
-                                        Filed by: 
-                                        <span className="text-white ml-2 font-mono bg-slate-900 px-3 py-1 rounded border border-slate-700 flex items-center gap-2">
-                                            {c.is_anonymous ? <><Search className="w-3 h-3 text-emerald-400"/> Encrypted Anonymous</> : 'Public Student'}
-                                        </span>
-                                    </div>
-                                    
-                                    <div className="flex gap-3 w-full sm:w-auto">
-                                        {c.is_anonymous && (
-                                            <button 
-                                                onClick={() => setSelectedComplaint({ ...c, modalType: 'unlock' })}
-                                                className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 px-4 py-2 rounded-lg font-bold text-sm transition-colors border border-amber-500/20"
-                                            >
-                                                <ShieldAlert size={16} /> Decrypt Identity
-                                            </button>
-                                        )}
-                                        <button 
-                                            onClick={() => setSelectedComplaint({ ...c, modalType: 'action' })}
-                                            className="flex-1 sm:flex-none bg-indigo-600 hover:bg-indigo-700 text-white px-6 py-2 rounded-lg font-bold text-sm transition-colors shadow-lg shadow-indigo-600/20"
-                                        >
-                                            Take Action
-                                        </button>
-                                    </div>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
+            <div className="flex items-center justify-between mb-6">
+                <div>
+                    <h2 className="text-xl font-bold text-white">Central Oversight Ledger</h2>
+                    <p className="text-sm text-slate-400 mt-0.5">Global aggregated complaints across all departments</p>
+                </div>
             </div>
 
+            {loading ? (
+                <SkeletonLoader rows={4} />
+            ) : error ? (
+                <div className="bg-rose-500/10 border border-rose-500/20 text-rose-400 p-4 rounded-xl text-center font-medium text-sm">{error}</div>
+            ) : complaints.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-24 text-center glass rounded-3xl">
+                    <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mb-4 border border-white/10 shadow-inner">
+                        <Inbox className="w-8 h-8 text-slate-500" />
+                    </div>
+                    <h3 className="text-lg font-medium text-white mb-2">No intelligence matched</h3>
+                    <p className="text-sm text-slate-400">Try modifying the branch or severity filters.</p>
+                </div>
+            ) : (
+                <div className="grid gap-6">
+                    {complaints.map(c => (
+                        <div key={c.complaint_id} className={`glass card-hover rounded-2xl p-6 transition-all ${c.escalated ? 'border-rose-500/30 bg-rose-950/20 shadow-rose-900/10' : ''}`}>
+                            <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-4 gap-4 relative z-10">
+                                <div className="flex items-center flex-wrap gap-2">
+                                    <span className="bg-black/50 text-slate-300 px-2 py-0.5 rounded text-[10px] font-mono border border-white/10 tracking-widest">{c.complaint_id.split('-')[0]}</span>
+                                    <span className="bg-indigo-500/10 text-indigo-300 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-indigo-500/20">{c.category}</span>
+                                    <span className="bg-white/10 text-white px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider border border-white/20">{c.branch} - Sec {c.section}</span>
+                                    <StatusBadge status={c.status} />
+                                    {c.escalated && <span className="bg-rose-500/20 text-rose-400 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider flex items-center gap-1 border border-rose-500/30 animate-pulse"><AlertTriangle size={10}/> ESCALATED (SLA BREACH)</span>}
+                                    {c.final_result === 'Verified True' && <span className="bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded text-[10px] font-bold border border-emerald-500/30 flex items-center gap-1 uppercase"><CheckCircle size={10}/> Verified</span>}
+                                </div>
+                                <div className="text-xs font-mono text-slate-400 text-right">
+                                    {new Date(c.filed_at).toLocaleString()}
+                                </div>
+                            </div>
+                            
+                            <div className="bg-black/20 border border-white/5 rounded-xl p-5 mb-5 text-slate-300 text-sm leading-relaxed relative z-10 shadow-inner">
+                                "{c.description}"
+                            </div>
+                            
+                            <div className="flex flex-col sm:flex-row justify-between items-center pt-5 border-t border-white/5 gap-4 relative z-10">
+                                <div className="flex items-center text-xs text-slate-400">
+                                    <Users className="w-4 h-4 mr-2" />
+                                    Origin Identity: 
+                                    <span className="text-white ml-2 font-mono bg-black/40 px-2 py-1 rounded border border-white/10 flex items-center gap-1.5 shadow-sm">
+                                        {c.is_anonymous ? <><Search className="w-3 h-3 text-amber-400"/> AES-256 Encrypted</> : 'Public Student Entity'}
+                                    </span>
+                                </div>
+                                
+                                <div className="flex gap-3 w-full sm:w-auto">
+                                    {c.is_anonymous && (
+                                        <button 
+                                            onClick={() => setSelectedComplaint({ ...c, modalType: 'unlock' })}
+                                            className="flex-1 sm:flex-none flex items-center justify-center gap-2 bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 px-4 py-2 rounded-xl font-bold text-xs transition-all border border-amber-500/30 active:scale-95 shadow-lg shadow-amber-500/10"
+                                        >
+                                            <ShieldAlert size={14} /> Decrypt Identity
+                                        </button>
+                                    )}
+                                    <button 
+                                        onClick={() => setSelectedComplaint({ ...c, modalType: 'action' })}
+                                        className="flex-1 sm:flex-none bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2 rounded-xl font-bold text-sm transition-all shadow-lg shadow-indigo-600/20 active:scale-95 flex items-center justify-center"
+                                    >
+                                        Initiate Directive
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    ))}
+                </div>
+            )}
+
             {selectedComplaint?.modalType === 'action' && (
-                <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                    <div className="bg-slate-800 border border-slate-700 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
-                        <div className="bg-slate-900/50 p-6 border-b border-slate-700 flex justify-between items-center">
-                            <h2 className="text-xl font-bold flex items-center gap-2"><Globe className="w-5 h-5 text-indigo-400"/> Global Action Override</h2>
-                            <button onClick={closeModal} className="text-slate-400 hover:text-white transition-colors">Close</button>
+                <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
+                    <div className="glass bg-slate-900/90 border border-indigo-500/30 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden shadow-indigo-900/20">
+                        <div className="p-6 border-b border-white/10 flex justify-between items-center bg-white/5">
+                            <h2 className="text-lg font-bold flex items-center gap-2 text-white"><Globe className="w-5 h-5 text-indigo-400"/> Execute Principal Directive</h2>
                         </div>
                         
-                        <form onSubmit={handleActionSubmit} className="p-6 space-y-6">
+                        <form onSubmit={handleActionSubmit} className="p-6 space-y-5">
                             <div>
-                                <label className="block text-sm font-medium text-slate-300 mb-2">Principal Directive</label>
+                                <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Override Command</label>
                                 <select 
-                                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:ring-2 focus:ring-indigo-500"
+                                    className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all text-sm"
                                     value={action}
                                     onChange={(e) => setAction(e.target.value)}
                                 >
-                                    <option value="Resolved">Force Resolve Case</option>
-                                    <option value="Rejected">Force Reject Case</option>
-                                    <option value="Reassigned">Reassign back to HOD (Reset Timers)</option>
+                                    <option value="Resolved" className="bg-slate-900">Force Resolve Incident</option>
+                                    <option value="Rejected" className="bg-slate-900">Force Reject Incident</option>
+                                    <option value="Reassigned" className="bg-slate-900">Reassign to Department Head (Reset SLA Timer)</option>
                                 </select>
                             </div>
 
                             <div>
-                                <label className="block text-sm font-medium text-slate-300 mb-2">Resolution / Directive Note (Required)</label>
+                                <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Internal Directive Note <span className="text-rose-400">*</span></label>
                                 <textarea 
                                     required
                                     rows="4"
-                                    placeholder="Enter the final verdict or the directive for the HOD..."
-                                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:ring-2 focus:ring-indigo-500 placeholder:text-slate-600"
+                                    placeholder="Execute final verdict or assign strict task forces..."
+                                    className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all placeholder:text-slate-600 text-sm"
                                     value={resolutionNote}
                                     onChange={(e) => setResolutionNote(e.target.value)}
                                 ></textarea>
                             </div>
 
-                            <div className="flex gap-4 pt-4 border-t border-slate-700">
-                                <button type="button" onClick={closeModal} className="flex-1 py-3 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold transition-colors">Cancel</button>
-                                <button type="submit" disabled={actionLoading} className="flex-1 py-3 bg-indigo-600 hover:bg-indigo-700 rounded-xl font-bold flex justify-center items-center gap-2 shadow-lg shadow-indigo-600/20 disabled:opacity-50">
-                                    {actionLoading ? 'Executing...' : 'Enforce Action'}
+                            <div className="flex gap-3 pt-6 border-t border-white/10 mt-6">
+                                <button type="button" onClick={closeModal} className="flex-1 py-2.5 rounded-xl text-sm font-bold text-slate-300 bg-white/5 hover:bg-white/10 transition-all border border-white/5">Cancel Execution</button>
+                                <button type="submit" disabled={actionLoading} className="flex-1 py-2.5 rounded-xl text-sm font-bold text-white bg-indigo-600 hover:bg-indigo-500 transition-all shadow-lg shadow-indigo-600/20 disabled:opacity-50 flex items-center justify-center gap-2">
+                                    {actionLoading ? 'Executing Protocol...' : 'Confirm Override'}
                                 </button>
                             </div>
                         </form>
@@ -289,61 +319,60 @@ const PrincipalDashboard = () => {
             )}
 
             {selectedComplaint?.modalType === 'unlock' && (
-                <div className="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-                    <div className="bg-slate-800 border-rose-500/50 border rounded-2xl w-full max-w-xl shadow-2xl shadow-rose-900/20 overflow-hidden">
-                        <div className="bg-rose-900/30 p-6 border-b border-rose-500/20 flex justify-between items-center">
-                            <h2 className="text-xl font-bold flex items-center gap-2 text-rose-400"><ShieldAlert className="w-5 h-5"/> Decrypt Identity Protocol</h2>
-                            <button onClick={closeModal} className="text-slate-400 hover:text-white transition-colors">Abort</button>
+                <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-[100] flex items-center justify-center p-4">
+                    <div className="glass bg-slate-900/90 border border-amber-500/30 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden shadow-amber-900/10">
+                        <div className="p-6 border-b border-amber-500/20 flex justify-between items-center bg-amber-500/5">
+                            <h2 className="text-lg font-bold flex items-center gap-2 text-amber-500"><ShieldAlert className="w-5 h-5"/> Decrypt Identity Protocol</h2>
                         </div>
                         
-                        <div className="p-6 space-y-6">
+                        <div className="p-6 space-y-5">
                             {!unlockedStudent ? (
                                 <form onSubmit={handleUnlockSubmit} className="space-y-6">
-                                    <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-4 text-sm text-rose-300">
-                                        <p className="font-bold mb-2 flex items-center gap-2"><AlertTriangle size={16}/> WARNING: AUDITED ACTION</p>
-                                        <p className="opacity-90 leading-relaxed">You are about to decrypt the AES-256 payload protecting an anonymous student's identity. This action is permanently logged in the <code>principal_actions</code> database table for compliance. You MUST provide a valid disciplinary or structural reason.</p>
+                                    <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl p-4 text-xs text-amber-200/80 leading-relaxed shadow-inner">
+                                        <p className="font-bold mb-2 flex items-center gap-2 text-amber-400 uppercase tracking-widest"><AlertTriangle size={14}/> Severe Audit Warning</p>
+                                        You are invoking root decryption of an AES-256 payload protecting an anonymous reporting entity. This transaction is permanently logged onto `principal_actions` for compliance auditing. Provide a compulsory structural discrepancy reason.
                                     </div>
                                     
-                                    {unlockError && <div className="text-red-400 text-sm font-bold">{unlockError}</div>}
+                                    {unlockError && <div className="text-rose-400 text-sm font-bold flex items-center gap-2"><div className="w-1.5 h-1.5 rounded-full bg-rose-400"></div> {unlockError}</div>}
 
                                     <div>
-                                        <label className="block text-sm font-medium text-slate-300 mb-2">Audit Justification (Min 10 chars)</label>
+                                        <label className="block text-xs font-bold text-slate-400 uppercase tracking-widest mb-2">Official Decryption Justification</label>
                                         <textarea 
                                             required
                                             rows="3"
-                                            placeholder="State the official reason for breaking anonymity..."
-                                            className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-3 text-white focus:ring-2 focus:ring-rose-500 placeholder:text-slate-600"
+                                            placeholder="Provide legal or institutional ground for decryption..."
+                                            className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:ring-2 focus:ring-amber-500 transition-all placeholder:text-slate-600 text-sm"
                                             value={unlockReason}
                                             onChange={(e) => setUnlockReason(e.target.value)}
                                         ></textarea>
                                     </div>
 
-                                    <div className="flex gap-4 pt-4 border-t border-slate-700">
-                                        <button type="button" onClick={closeModal} className="flex-1 py-3 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold transition-colors">Abort Protocol</button>
-                                        <button type="submit" disabled={unlockLoading} className="flex-1 py-3 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold flex justify-center items-center gap-2 shadow-lg shadow-rose-600/20 disabled:opacity-50">
-                                            {unlockLoading ? 'Decrypting...' : 'Perform Decryption'}
+                                    <div className="flex gap-3 pt-6 border-t border-white/10 mt-6">
+                                        <button type="button" onClick={closeModal} className="flex-1 py-2.5 rounded-xl text-sm font-bold text-slate-300 bg-white/5 hover:bg-white/10 transition-all border border-white/5">Abort Request</button>
+                                        <button type="submit" disabled={unlockLoading} className="flex-1 py-2.5 rounded-xl text-sm font-bold text-amber-950 bg-amber-500 hover:bg-amber-400 transition-all shadow-lg shadow-amber-500/20 disabled:opacity-50 flex items-center justify-center gap-2">
+                                            {unlockLoading ? 'Decrypting Hash...' : 'Init Decrypt Protocol'}
                                         </button>
                                     </div>
                                 </form>
                             ) : (
                                 <div className="space-y-6 animate-in fade-in duration-300">
-                                    <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 text-center">
-                                        <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-2" />
-                                        <p className="text-emerald-400 font-bold">Decryption Successful</p>
-                                        <p className="text-emerald-300/80 text-sm mt-1">Audit log created securely.</p>
+                                    <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-6 text-center shadow-inner">
+                                        <CheckCircle className="w-12 h-12 text-emerald-400 mx-auto mb-3" />
+                                        <p className="text-emerald-400 font-bold uppercase tracking-widest text-sm">Decryption Matrix Succeeded</p>
+                                        <p className="text-emerald-400/60 text-xs mt-1">Audit log securely sealed.</p>
                                     </div>
                                     
-                                    <div className="bg-slate-900 p-6 rounded-xl border border-slate-700 space-y-4">
-                                        <div><p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-1">Student Name</p><p className="text-lg font-bold text-white">{unlockedStudent.name}</p></div>
-                                        <div><p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-1">Email</p><p className="text-md text-slate-300">{unlockedStudent.email}</p></div>
+                                    <div className="bg-black/30 p-6 rounded-xl border border-white/5 space-y-4 shadow-inner">
+                                        <div><p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-1 shadow-sm">Reporting Entity</p><p className="text-lg font-bold text-white">{unlockedStudent.name}</p></div>
+                                        <div><p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-1">Assigned Email</p><p className="text-sm text-slate-300 font-mono">{unlockedStudent.email}</p></div>
                                         <div className="grid grid-cols-2 gap-4">
-                                            <div><p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-1">Branch</p><p className="text-md text-slate-300">{unlockedStudent.branch}</p></div>
-                                            <div><p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-1">Section</p><p className="text-md text-slate-300">{unlockedStudent.section}</p></div>
+                                            <div><p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-1">Branch</p><p className="text-sm font-bold text-white">{unlockedStudent.branch}</p></div>
+                                            <div><p className="text-xs text-slate-500 uppercase font-bold tracking-widest mb-1">Section Status</p><p className="text-sm font-bold text-white">{unlockedStudent.section}</p></div>
                                         </div>
                                     </div>
 
-                                    <button onClick={closeModal} className="w-full py-3 bg-slate-700 hover:bg-slate-600 rounded-xl font-bold transition-colors">
-                                        Close Window
+                                    <button onClick={closeModal} className="w-full py-3 bg-white/5 hover:bg-white/10 border border-white/10 text-white rounded-xl text-sm font-bold transition-all">
+                                        Close Safe Interface
                                     </button>
                                 </div>
                             )}
@@ -351,17 +380,8 @@ const PrincipalDashboard = () => {
                     </div>
                 </div>
             )}
-        </div>
+        </Layout>
     );
 };
-
-function Clock(props) {
-  return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <circle cx="12" cy="12" r="10" />
-      <polyline points="12 6 12 12 16 14" />
-    </svg>
-  );
-}
 
 export default PrincipalDashboard;

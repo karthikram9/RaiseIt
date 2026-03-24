@@ -10,9 +10,6 @@ cron.schedule('*/15 * * * *', async () => {
         const query = `
             SELECT 
                 c.complaint_id, c.category, c.branch, c.section, c.description, c.filed_at,
-                (SELECT email FROM users WHERE role = 'HOD' AND branch = c.branch LIMIT 1) as hod_email,
-                (SELECT phone FROM users WHERE role = 'HOD' AND branch = c.branch LIMIT 1) as hod_phone,
-                (SELECT name FROM users WHERE role = 'HOD' AND branch = c.branch LIMIT 1) as hod_name,
                 (SELECT email FROM users WHERE role = 'Principal' LIMIT 1) as principal_email,
                 (SELECT phone FROM users WHERE role = 'Principal' LIMIT 1) as principal_phone
             FROM complaints c
@@ -35,6 +32,14 @@ cron.schedule('*/15 * * * *', async () => {
             if (hoursElapsed > timeLimit) {
                 console.log(`[Cron] Escalating complaint ${row.complaint_id}...`);
                 
+                // Fetch ALL HODs for the branch
+                const hodsResult = await pool.query(
+                    "SELECT * FROM users WHERE role = 'HOD' AND branch = $1",
+                    [row.branch]
+                );
+                const hods = hodsResult.rows;
+                const hodNames = hods.map(h => h.name).join(', ') || 'Unknown';
+
                 await pool.query('BEGIN');
 
                 await pool.query(
@@ -52,17 +57,19 @@ cron.schedule('*/15 * * * *', async () => {
                 const complaintContextText = `Complaint ID: ${row.complaint_id}\nCategory: ${row.category}\nBranch: ${row.branch}\nSection: ${row.section}\nTime Elapsed: ${hoursElapsed.toFixed(1)} hours`;
                 
                 if (row.principal_email) {
-                    await sendEmail(row.principal_email, "🚨 URGENT: Complaint Escalated to Principal", `<h3>High Priority Escalation</h3><p>HOD ${row.hod_name || 'Unknown'} failed to act within the SLA limit.</p><pre>${complaintContextText}</pre>`);
+                    await sendEmail(row.principal_email, "🚨 URGENT: Complaint Escalated to Principal", `<h3>High Priority Escalation</h3><p>HOD(s) ${hodNames} failed to act within the SLA limit.</p><pre>${complaintContextText}</pre>`);
                 }
                 if (row.principal_phone) {
                     await sendWhatsApp(row.principal_phone, `🚨 ESCALATION ALERT 🚨\nA complaint in ${row.branch} has exceeded the ${timeLimit}h resolution limit. Please check the Principal Dashboard.\n\n${complaintContextText}`);
                 }
 
-                if (row.hod_email) {
-                    await sendEmail(row.hod_email, "⚠️ WARNING: Complaint Auto-Escalated", `<p>A complaint in your queue was unresolved for over ${timeLimit} hours and has been permanently escalated to the Principal.</p><pre>${complaintContextText}</pre>`);
-                }
-                if (row.hod_phone) {
-                    await sendWhatsApp(row.hod_phone, `⚠️ WARNING ⚠️\nComplaint ${row.complaint_id} was unresolved for >${timeLimit}h and is now escalated to the Principal. It has been removed from your active queue.`);
+                for (const hod of hods) {
+                    if (hod.email) {
+                        await sendEmail(hod.email, "⚠️ WARNING: Complaint Auto-Escalated", `<p>A complaint in your queue was unresolved for over ${timeLimit} hours and has been permanently escalated to the Principal.</p><pre>${complaintContextText}</pre>`);
+                    }
+                    if (hod.phone) {
+                        await sendWhatsApp(hod.phone, `⚠️ WARNING ⚠️\nComplaint ${row.complaint_id} was unresolved for >${timeLimit}h and is now escalated to the Principal. It has been removed from your active queue.`);
+                    }
                 }
             }
         }

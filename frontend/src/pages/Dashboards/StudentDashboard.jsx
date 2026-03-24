@@ -1,23 +1,36 @@
 import React, { useContext, useState, useEffect } from 'react';
 import { AuthContext } from '../../context/AuthContext';
-import { LogOut, FileText, Activity, UserCheck, ThumbsUp, ThumbsDown } from 'lucide-react';
+import { FileText, Activity, UserCheck, ThumbsUp, ThumbsDown, Search, Inbox, ShieldCheck } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
+import SkeletonLoader from '../../components/SkeletonLoader';
+import toast from 'react-hot-toast';
+import OnboardingModal from '../../components/OnboardingModal';
+import Layout from '../../components/Layout';
 
-function ShieldCheck(props) {
-  return (
-    <svg {...props} xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
-      <path d="m9 12 2 2 4-4" />
-    </svg>
-  );
-}
+const STATUS_STYLES = {
+    pending:      'bg-yellow-500/15 text-yellow-400 border-yellow-500/30',
+    under_review: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
+    resolved:     'bg-green-500/15 text-green-400 border-green-500/30',
+    escalated:    'bg-red-500/15 text-red-400 border-red-500/30',
+    rejected:     'bg-gray-500/15 text-gray-400 border-gray-500/30',
+};
+
+const StatusBadge = ({ status }) => (
+    <span className={`px-3 py-1 rounded-full text-xs font-medium border capitalize ${STATUS_STYLES[status] || STATUS_STYLES.pending}`}>
+        {status?.replace('_', ' ')}
+    </span>
+);
 
 const StudentDashboard = () => {
-    const { logout, user } = useContext(AuthContext);
+    const { user } = useContext(AuthContext);
     const [pendingVotes, setPendingVotes] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
+
+    const [search, setSearch] = useState('');
+    const [statusFilter, setStatusFilter] = useState('all');
+    const [dateFilter, setDateFilter] = useState('all');
 
     useEffect(() => {
         if(user && user.role === 'Student') {
@@ -36,6 +49,7 @@ const StudentDashboard = () => {
             setPendingVotes(res.data.pendingVotes || []);
         } catch (err) {
             console.error(err);
+            toast.error('Something went wrong. Please try again.');
             setError('Could not fetch pending votes.');
         } finally {
             setLoading(false);
@@ -48,53 +62,85 @@ const StudentDashboard = () => {
                 headers: { Authorization: `Bearer ${user.token}` }
             });
             setPendingVotes(pendingVotes.filter(v => v.complaint_id !== complaintId));
+            toast.success('Vote submitted successfully');
         } catch (err) {
-            alert(err.response?.data?.error || 'Failed to submit vote');
+            toast.error(err.response?.data?.error || 'Failed to submit vote');
         }
     };
 
+    const filtered = pendingVotes.filter(c => {
+        const matchSearch =
+            (c.message || '').toLowerCase().includes(search.toLowerCase()) ||
+            (c.complaint_id || '').toLowerCase().includes(search.toLowerCase());
+        const matchStatus = statusFilter === 'all';
+        const matchDate = (() => {
+            if (dateFilter === 'all') return true;
+            const days = dateFilter === '7d' ? 7 : dateFilter === '30d' ? 30 : 90;
+            return new Date(c.expires_at) >= new Date(Date.now() - days * 86400000); 
+        })();
+        return matchSearch && matchStatus && matchDate;
+    });
+
+    const navItems = [
+        { label: 'Dashboard Overview', path: '/student', icon: <UserCheck className="w-5 h-5" /> },
+        { label: 'File Complaint', path: '/student/file-complaint', icon: <FileText className="w-5 h-5" /> },
+        { label: 'Track Status', path: '/student/track', icon: <Activity className="w-5 h-5" /> }
+    ];
+
     return (
-        <div className="min-h-screen bg-slate-900 text-white p-4 md:p-8">
-            <div className="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center bg-slate-800 p-6 rounded-2xl border border-slate-700 shadow-xl mb-8 gap-4">
-                <h1 className="text-2xl font-bold flex items-center gap-3">
-                    <span className="bg-indigo-500/20 text-indigo-400 p-2 rounded-lg"><UserCheck size={24} /></span> 
-                    Student Dashboard
-                </h1>
-                <div className="flex items-center gap-4">
-                    <span className="text-sm font-medium text-slate-400">Mode: <span className="text-indigo-400">{user?.role}</span></span>
-                    <button onClick={logout} className="flex items-center gap-2 bg-slate-700 hover:bg-red-600 px-4 py-2 rounded-lg transition-all font-semibold shadow-sm text-sm active:scale-95 text-white">
-                        <LogOut size={16} /> Logout
-                    </button>
+        <Layout title="Student Dashboard" navItems={navItems}>
+            <OnboardingModal role="student" />
+            
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+                <div className="glass card-hover rounded-2xl p-5">
+                    <p className="text-xs text-gray-400 uppercase tracking-wider mb-1">Pending Votes</p>
+                    <p className="text-3xl font-bold text-white">{pendingVotes.length}</p>
+                    <p className="text-xs text-gray-500 mt-1">Require section validation</p>
+                </div>
+                <div className="glass card-hover rounded-2xl p-5">
+                    <p className="text-xs text-gray-400 uppercase tracking-wider mb-1">Your Branch</p>
+                    <p className="text-3xl font-bold text-white max-w-full truncate" title={user?.branch}>{user?.branch || 'N/A'}</p>
+                    <p className="text-xs text-gray-500 mt-1">Section {user?.section || 'N/A'}</p>
                 </div>
             </div>
 
-            <div className="max-w-6xl mx-auto grid grid-cols-1 lg:grid-cols-3 gap-8">
-                
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 <div className="lg:col-span-2 space-y-6">
+                    <div className="flex items-center justify-between mb-2">
+                        <div>
+                            <h2 className="text-xl font-bold text-white">Section Actions</h2>
+                            <p className="text-sm text-gray-400 mt-0.5">Quick functions for issue management</p>
+                        </div>
+                    </div>
+                    
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                        <div className="bg-slate-800 p-8 rounded-2xl border border-slate-700 flex flex-col items-center justify-center text-center shadow-lg hover:border-indigo-500/50 transition-colors h-full">
-                            <FileText className="w-16 h-16 text-indigo-500 mb-4" />
-                            <h2 className="text-xl font-bold mb-2">File a Complaint</h2>
-                            <p className="text-slate-400 mb-6 text-sm px-4">Raise an issue anonymously or natively. We ensure your identity remains protected.</p>
-                            <Link to="/student/file-complaint" className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3 px-6 rounded-xl transition-colors shadow-lg shadow-indigo-600/20 mt-auto">
+                        <Link to="/student/file-complaint" className="glass card-hover rounded-2xl p-8 flex flex-col items-center justify-center text-center transition-colors h-full group">
+                            <div className="w-16 h-16 rounded-full bg-indigo-600/20 border border-indigo-500/30 flex items-center justify-center mb-4 group-hover:bg-indigo-600/30 transition-colors">
+                                <FileText className="w-8 h-8 text-indigo-400" />
+                            </div>
+                            <h2 className="text-lg font-bold mb-2 text-white">File a Complaint</h2>
+                            <p className="text-gray-400 mb-6 text-sm px-4">Raise an issue anonymously or natively. We ensure your identity remains protected.</p>
+                            <button className="px-6 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium transition-all w-full mt-auto">
                                 Start New Complaint
-                            </Link>
-                        </div>
+                            </button>
+                        </Link>
                         
-                        <div className="bg-slate-800 p-8 rounded-2xl border border-slate-700 flex flex-col items-center justify-center text-center shadow-lg hover:border-emerald-500/50 transition-colors h-full">
-                            <Activity className="w-16 h-16 text-emerald-500 mb-4" />
-                            <h2 className="text-xl font-bold mb-2">Track Status</h2>
-                            <p className="text-slate-400 mb-6 text-sm px-4">Check the status of an existing complaint using your tracking token securely.</p>
-                            <Link to="/student/track" className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 px-6 rounded-xl transition-colors shadow-lg shadow-emerald-600/20 mt-auto">
+                        <Link to="/student/track" className="glass card-hover rounded-2xl p-8 flex flex-col items-center justify-center text-center transition-colors h-full group">
+                            <div className="w-16 h-16 rounded-full bg-emerald-600/20 border border-emerald-500/30 flex items-center justify-center mb-4 group-hover:bg-emerald-600/30 transition-colors">
+                                <Activity className="w-8 h-8 text-emerald-400" />
+                            </div>
+                            <h2 className="text-lg font-bold mb-2 text-white">Track Status</h2>
+                            <p className="text-gray-400 mb-6 text-sm px-4">Check the status of an existing complaint using your tracking token securely.</p>
+                            <button className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium transition-all w-full mt-auto">
                                 Track Application
-                            </Link>
-                        </div>
+                            </button>
+                        </Link>
                     </div>
                 </div>
 
-                <div className="bg-slate-800 rounded-2xl border border-slate-700 shadow-xl overflow-hidden flex flex-col h-[500px]">
-                    <div className="bg-slate-900/50 border-b border-slate-700 p-6 flex-shrink-0">
-                        <h2 className="text-lg font-bold flex items-center gap-2">
+                <div className="glass rounded-2xl flex flex-col h-[600px] overflow-hidden">
+                    <div className="p-6 border-b border-white/5 bg-slate-900/50 flex-shrink-0">
+                        <h2 className="text-xl font-bold text-white flex items-center gap-2">
                             {pendingVotes.length > 0 && (
                                 <span className="relative flex h-3 w-3">
                                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
@@ -103,49 +149,85 @@ const StudentDashboard = () => {
                             )}
                             Pending Section Votes
                         </h2>
-                        <p className="text-xs text-slate-400 mt-2">Validate anonymous complaints from your class. 50% majority required.</p>
+                        <p className="text-xs text-gray-400 mt-2">Validate anonymous complaints from your class. 50% majority required.</p>
                     </div>
                     
-                    <div className="p-6 flex-1 overflow-y-auto">
+                    <div className="p-4 flex-1 overflow-y-auto">
                         {loading ? (
-                            <div className="h-full flex items-center justify-center text-slate-500 text-sm">Loading votes...</div>
+                            <SkeletonLoader rows={4} />
                         ) : error ? (
                             <div className="bg-red-500/10 border border-red-500/20 text-red-400 p-3 rounded-xl text-sm text-center">{error}</div>
-                        ) : pendingVotes.length === 0 ? (
-                            <div className="h-full flex flex-col items-center justify-center text-slate-500 space-y-3">
-                                <ShieldCheck className="w-12 h-12 opacity-20" />
-                                <p className="text-sm">No pending votes in your section.</p>
-                            </div>
                         ) : (
-                            <div className="space-y-4">
-                                {pendingVotes.map(vote => (
-                                    <div key={vote.complaint_id} className="bg-slate-900 border border-slate-700 p-5 rounded-xl shadow-inner">
-                                        <p className="text-sm text-slate-300 font-medium leading-relaxed mb-4">
-                                            "{vote.message}"
-                                        </p>
-                                        <div className="flex gap-3">
-                                            <button 
-                                                onClick={() => handleVote(vote.complaint_id, true)}
-                                                className="flex-1 flex items-center justify-center gap-2 bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600 hover:text-white py-2 rounded-lg text-sm font-semibold transition-colors border border-emerald-600/30 hover:border-emerald-600"
-                                            >
-                                                <ThumbsUp size={16} /> Yes
-                                            </button>
-                                            <button 
-                                                onClick={() => handleVote(vote.complaint_id, false)}
-                                                className="flex-1 flex items-center justify-center gap-2 bg-rose-600/20 text-rose-400 hover:bg-rose-600 hover:text-white py-2 rounded-lg text-sm font-semibold transition-colors border border-rose-600/30 hover:border-rose-600"
-                                            >
-                                                <ThumbsDown size={16} /> No
-                                            </button>
-                                        </div>
+                            <>
+                                <div className="space-y-3 mb-6">
+                                    <div className="relative">
+                                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-500" />
+                                        <input
+                                            value={search}
+                                            onChange={e => setSearch(e.target.value)}
+                                            placeholder="Search pending complaints..."
+                                            className="w-full pl-10 pr-4 py-2 rounded-xl bg-black/20 border border-white/5 text-white placeholder-gray-500 outline-none focus:border-indigo-500/50 focus:ring-1 focus:ring-indigo-500/50 transition-all text-sm"
+                                        />
                                     </div>
-                                ))}
-                            </div>
+                                    <div className="flex gap-2">
+                                        <select
+                                            value={dateFilter}
+                                            onChange={e => setDateFilter(e.target.value)}
+                                            className="flex-1 px-3 py-2 rounded-xl bg-black/20 border border-white/5 text-white outline-none focus:border-indigo-500/50 transition-all text-sm"
+                                        >
+                                            <option value="all" className="bg-slate-900 text-white">All Time</option>
+                                            <option value="7d" className="bg-slate-900 text-white">Last 7 Days</option>
+                                            <option value="30d" className="bg-slate-900 text-white">Last 30 Days</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                {filtered.length === 0 ? (
+                                    <div className="flex flex-col items-center justify-center py-10 text-center">
+                                        <div className="w-16 h-16 rounded-2xl bg-white/5 flex items-center justify-center mb-4">
+                                            <Inbox className="w-8 h-8 text-gray-500" />
+                                        </div>
+                                        <h3 className="text-lg font-medium text-white mb-2">No pending votes</h3>
+                                        <p className="text-sm text-gray-400">When section votes arise, they'll appear here.</p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-4">
+                                        {filtered.map(vote => (
+                                            <div key={vote.complaint_id} className="glass card-hover rounded-2xl p-5 space-y-3 border-emerald-500/10 hover:border-emerald-500/30">
+                                                <div className="flex items-start justify-between gap-3">
+                                                    <div>
+                                                        <h3 className="font-semibold text-white text-sm">Anonymous Complaint</h3>
+                                                        <p className="text-xs text-gray-400 mono mt-1">{vote.complaint_id}</p>
+                                                    </div>
+                                                    <StatusBadge status="pending" />
+                                                </div>
+                                                <p className="text-sm text-gray-300 leading-relaxed">
+                                                    "{vote.message}"
+                                                </p>
+                                                <div className="flex gap-2 pt-2">
+                                                    <button 
+                                                        onClick={() => handleVote(vote.complaint_id, true)}
+                                                        className="flex-1 px-4 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/40 border border-emerald-500/30 text-emerald-400 text-sm font-medium transition-all flex items-center justify-center gap-2 active:scale-95"
+                                                    >
+                                                        <ThumbsUp className="w-4 h-4" /> Yes
+                                                    </button>
+                                                    <button 
+                                                        onClick={() => handleVote(vote.complaint_id, false)}
+                                                        className="flex-1 px-4 py-2 rounded-xl bg-red-600/20 hover:bg-red-600/40 border border-red-500/30 text-red-400 text-sm font-medium transition-all flex items-center justify-center gap-2 active:scale-95"
+                                                    >
+                                                        <ThumbsDown className="w-4 h-4" /> No
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </>
                         )}
                     </div>
                 </div>
 
             </div>
-        </div>
+        </Layout>
     );
 };
 

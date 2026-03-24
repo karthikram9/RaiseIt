@@ -1,4 +1,4 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useContext, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { Shield, UploadCloud, X, Send, ArrowLeft, CheckCircle2 } from 'lucide-react';
@@ -30,9 +30,26 @@ const FileComplaint = () => {
     const [section, setSection] = useState('');
     const [files, setFiles] = useState([]);
     
+    const [touched, setTouched] = useState({});
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
     const [successToken, setSuccessToken] = useState(null);
+
+    const validate = () => {
+        const errs = {};
+        if (!category) errs.category = "Category is required";
+        if (!subCategory) errs.subCategory = "Sub-category is required";
+        if (!branch) errs.branch = "Branch is required";
+        if (!section) errs.section = "Section is required";
+        if (!description || description.length < 50 || description.length > 1000) errs.description = "Description must be between 50 and 1000 characters";
+        return errs;
+    };
+    const errors = validate();
+    const isValid = Object.keys(errors).length === 0;
+
+    const handleBlur = (field) => {
+        setTouched({ ...touched, [field]: true });
+    };
 
     const handleFileChange = (e) => {
         const selectedFiles = Array.from(e.target.files);
@@ -55,10 +72,8 @@ const FileComplaint = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (description.length < 50 || description.length > 1000) {
-            setError('Description must be between 50 and 1000 characters.');
-            return;
-        }
+        
+        if (!isValid) return;
         
         setError(null);
         setLoading(true);
@@ -145,34 +160,38 @@ const FileComplaint = () => {
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
                                 <label className="block text-sm font-medium text-slate-300 mb-2">Category</label>
-                                <select required value={category} onChange={(e) => { setCategory(e.target.value); setSubCategory(''); }} className="block w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-indigo-500">
+                                <select required value={category} onChange={(e) => { setCategory(e.target.value); setSubCategory(''); }} onBlur={() => handleBlur('category')} className={`w-full px-4 py-3 rounded-xl border-2 transition-colors outline-none bg-white/5 text-white ${errors.category && touched.category ? 'border-red-500' : touched.category && !errors.category ? 'border-green-500' : 'border-white/20'}`}>
                                     <option value="" disabled>Select category...</option>
                                     {Object.keys(categories).map(c => <option key={c} value={c}>{c}</option>)}
                                 </select>
+                                {errors.category && touched.category && <p className="text-red-400 text-xs mt-1">{errors.category}</p>}
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-slate-300 mb-2">Sub-category</label>
-                                <select required value={subCategory} onChange={(e) => setSubCategory(e.target.value)} disabled={!category} className="block w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-indigo-500 disabled:opacity-50">
+                                <select required value={subCategory} onChange={(e) => setSubCategory(e.target.value)} onBlur={() => handleBlur('subCategory')} disabled={!category} className={`w-full px-4 py-3 rounded-xl border-2 transition-colors outline-none bg-white/5 text-white ${errors.subCategory && touched.subCategory ? 'border-red-500' : touched.subCategory && !errors.subCategory ? 'border-green-500' : 'border-white/20'} disabled:opacity-50`}>
                                     <option value="" disabled>Select sub-category...</option>
                                     {category && categories[category].map(sc => <option key={sc} value={sc}>{sc}</option>)}
                                 </select>
+                                {errors.subCategory && touched.subCategory && <p className="text-red-400 text-xs mt-1">{errors.subCategory}</p>}
                             </div>
                         </div>
 
                         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                             <div>
                                 <label className="block text-sm font-medium text-slate-300 mb-2">Branch</label>
-                                <select required value={branch} onChange={(e) => setBranch(e.target.value)} className="block w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-indigo-500">
+                                <select required value={branch} onChange={(e) => setBranch(e.target.value)} onBlur={() => handleBlur('branch')} className={`w-full px-4 py-3 rounded-xl border-2 transition-colors outline-none bg-white/5 text-white ${errors.branch && touched.branch ? 'border-red-500' : touched.branch && !errors.branch ? 'border-green-500' : 'border-white/20'}`}>
                                     <option value="" disabled>Select branch...</option>
                                     {branches.map(b => <option key={b} value={b}>{b}</option>)}
                                 </select>
+                                {errors.branch && touched.branch && <p className="text-red-400 text-xs mt-1">{errors.branch}</p>}
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-slate-300 mb-2">Section</label>
-                                <select required value={section} onChange={(e) => setSection(e.target.value)} className="block w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-indigo-500">
+                                <select required value={section} onChange={(e) => setSection(e.target.value)} onBlur={() => handleBlur('section')} className={`w-full px-4 py-3 rounded-xl border-2 transition-colors outline-none bg-white/5 text-white ${errors.section && touched.section ? 'border-red-500' : touched.section && !errors.section ? 'border-green-500' : 'border-white/20'}`}>
                                     <option value="" disabled>Select section...</option>
                                     {sections.map(s => <option key={s} value={s}>{s}</option>)}
                                 </select>
+                                {errors.section && touched.section && <p className="text-red-400 text-xs mt-1">{errors.section}</p>}
                             </div>
                         </div>
 
@@ -188,9 +207,11 @@ const FileComplaint = () => {
                                 rows="5"
                                 value={description}
                                 onChange={(e) => setDescription(e.target.value)}
+                                onBlur={() => handleBlur('description')}
                                 placeholder="Describe the issue in detail..."
-                                className="block w-full px-4 py-3 bg-slate-900 border border-slate-700 rounded-xl text-white focus:ring-2 focus:ring-indigo-500 placeholder:text-slate-600"
+                                className={`w-full px-4 py-3 rounded-xl border-2 transition-colors outline-none bg-white/5 text-white ${errors.description && touched.description ? 'border-red-500' : touched.description && !errors.description ? 'border-green-500' : 'border-white/20'} placeholder:text-slate-600`}
                             ></textarea>
+                            {errors.description && touched.description && <p className="text-red-400 text-xs mt-1">{errors.description}</p>}
                         </div>
 
                         <div>
@@ -232,10 +253,15 @@ const FileComplaint = () => {
                         <div className="pt-4 border-t border-slate-700">
                             <button
                                 type="submit"
-                                disabled={loading || description.length < 50 || description.length > 1000}
+                                disabled={loading || !isValid}
                                 className="w-full flex items-center justify-center py-4 px-6 border border-transparent rounded-xl shadow-sm text-base font-bold text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all active:scale-[0.99] disabled:opacity-50 disabled:cursor-not-allowed"
                             >
-                                {loading ? 'Submitting encrypted payload...' : <><Send className="w-5 h-5 mr-2" /> Submit Complaint Securely</>}
+                                {loading ? (
+                                    <svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
+                                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                                    </svg>
+                                ) : <><Send className="w-5 h-5 mr-2" /> Submit Complaint Securely</>}
                             </button>
                         </div>
                     </form>

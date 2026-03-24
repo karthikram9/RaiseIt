@@ -4,7 +4,9 @@ import { dispatchNotification } from '../services/notificationService.js';
 
 export const getAllComplaints = async (req, res) => {
     try {
-        const { branch, category, status, escalated } = req.query;
+        const { branch, category, status, escalated, page = 1 } = req.query;
+        const limit = 20;
+        const offset = (page - 1) * limit;
 
         let queryParams = [];
         let queryConditions = [];
@@ -39,6 +41,12 @@ export const getAllComplaints = async (req, res) => {
         }
 
         query += " ORDER BY escalated DESC, filed_at DESC";
+        
+        queryParams.push(limit);
+        query += ` LIMIT $${queryParams.length}`;
+        
+        queryParams.push(offset);
+        query += ` OFFSET $${queryParams.length}`;
 
         const complaintsRes = await pool.query(query, queryParams);
 

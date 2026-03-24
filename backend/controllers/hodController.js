@@ -5,6 +5,9 @@ import { dispatchNotification } from '../services/notificationService.js';
 export const getBranchComplaints = async (req, res) => {
     try {
         const branch = req.user.branch;
+        const { page = 1 } = req.query;
+        const limit = 20;
+        const offset = (page - 1) * limit;
 
         const query = `
             SELECT 
@@ -14,8 +17,9 @@ export const getBranchComplaints = async (req, res) => {
             WHERE branch = $1 
               AND status NOT IN ('Resolved', 'Rejected')
               AND escalated = false
+            LIMIT $2 OFFSET $3
         `;
-        const result = await pool.query(query, [branch]);
+        const result = await pool.query(query, [branch, limit, offset]);
         
         const complaints = result.rows.map(c => {
             const timeElapsedMs = new Date() - new Date(c.filed_at);
